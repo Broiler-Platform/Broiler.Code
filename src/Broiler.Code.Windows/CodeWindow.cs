@@ -28,6 +28,7 @@ using Broiler.Graphics.RenderList;
 using Broiler.Graphics.Windowing;
 using Broiler.Graphics.Windows;
 using Broiler.Hosting.Windows;
+using Broiler.Native.Windows;
 using Broiler.UI;
 using Broiler.UI.CodeEditor.Standard;
 
@@ -204,7 +205,7 @@ internal sealed class CodeWindow : Direct2DWindow
             if ((message == 0x0006 && wParam.ToInt64() != 0) || message == 0x0007)
             {
                 if (RenderNativeHandle != IntPtr.Zero)
-                    _ = SetFocus(RenderNativeHandle);
+                    _ = WindowNative.SetFocus(RenderNativeHandle);
             }
         }
         _textInput?.TryHandleMessage(message, wParam, lParam);
@@ -274,10 +275,4 @@ internal sealed class CodeWindow : Direct2DWindow
 
         base.Dispose(disposing);
     }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=66F237
-    // Hairs-Falsified-If: the import binds to an entry other than SetFocus in user32, so focus is not transferred to the render window
-    // Hairs-Human:        PENDING
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetFocus(IntPtr hWnd);
 }

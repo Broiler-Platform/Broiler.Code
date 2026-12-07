@@ -20,6 +20,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Broiler.Graphics;
 using Broiler.Graphics.Geometry;
+using Broiler.Native.Windows;
+using Broiler.Native.Windows.Input;
 using Broiler.UI;
 
 namespace Broiler.Code.Windows;
@@ -132,23 +134,23 @@ internal sealed partial class WindowsTextInputService(IntPtr window) : IDisposab
     // Hairs-Human:        PENDING
     public void SetCaretRectangle(BRect caret)
     {
-        IntPtr context = ImmGetContext(window);
+        IntPtr context = ImmNative.ImmGetContext(window);
         if (context == IntPtr.Zero)
             return;
 
         try
         {
-            var form = new CompositionForm
+            var form = new ImmNative.COMPOSITIONFORM
             {
-                Style = CfsPoint,
-                CurrentPosition = new Point((int)caret.Left, (int)caret.Top),
-                Area = new Rect((int)caret.Left, (int)caret.Top, (int)caret.Right, (int)caret.Bottom),
+                DwStyle = CfsPoint,
+                PtCurrentPos = new WindowNative.POINT { X = (int)caret.Left, Y = (int)caret.Top },
+                RcArea = new WindowNative.RECT((int)caret.Left, (int)caret.Top, (int)caret.Right, (int)caret.Bottom),
             };
-            ImmSetCompositionWindow(context, ref form);
+            ImmNative.ImmSetCompositionWindow(context, ref form);
         }
         finally
         {
-            ImmReleaseContext(window, context);
+            ImmNative.ImmReleaseContext(window, context);
         }
     }
 
@@ -166,7 +168,7 @@ internal sealed partial class WindowsTextInputService(IntPtr window) : IDisposab
         if (_disposed)
             return false;
 
-        IntPtr context = ImmGetContext(window);
+        IntPtr context = ImmNative.ImmGetContext(window);
         if (context == IntPtr.Zero)
             return false;
 
@@ -174,14 +176,14 @@ internal sealed partial class WindowsTextInputService(IntPtr window) : IDisposab
         {
             // Called twice by design: once for the byte length, once for the
             // data. The length is in bytes and the buffer is UTF-16.
-            int bytes = ImmGetCompositionStringW(context, index, IntPtr.Zero, 0);
+            int bytes = ImmNative.ImmGetCompositionString(context, (uint)index, IntPtr.Zero, 0);
             if (bytes <= 0)
                 return false;
 
             IntPtr buffer = Marshal.AllocHGlobal(bytes);
             try
             {
-                if (ImmGetCompositionStringW(context, index, buffer, bytes) <= 0)
+                if (ImmNative.ImmGetCompositionString(context, (uint)index, buffer, (uint)bytes) <= 0)
                     return false;
                 text = Marshal.PtrToStringUni(buffer, bytes / sizeof(char));
                 return true;
@@ -193,67 +195,7 @@ internal sealed partial class WindowsTextInputService(IntPtr window) : IDisposab
         }
         finally
         {
-            ImmReleaseContext(window, context);
+            ImmNative.ImmReleaseContext(window, context);
         }
     }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=0; Fingerprint=825C58
-    // Hairs-Falsified-If: a field is wider than 32 bits, so the composition form no longer matches its native 28-byte layout and the IME reads the caret position from the wrong offset
-    // Hairs-Human:        PENDING
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Point(int x, int y)
-    {
-        public int X = x;
-        public int Y = y;
-    }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=0; Fingerprint=96B7E9
-    // Hairs-Falsified-If: the fields are not four 32-bit values in left, top, right, bottom order, so the IME reads the caret area from the wrong offsets
-    // Hairs-Human:        PENDING
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect(int left, int top, int right, int bottom)
-    {
-        public int Left = left;
-        public int Top = top;
-        public int Right = right;
-        public int Bottom = bottom;
-    }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=0; Fingerprint=7817E6
-    // Hairs-Falsified-If: the struct size differs from the native 28-byte COMPOSITIONFORM or its fields are out of style, position, area order, so the IME reads past it or from the wrong offsets
-    // Hairs-Human:        PENDING
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CompositionForm
-    {
-        public int Style;
-        public Point CurrentPosition;
-        public Rect Area;
-    }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=BF4351
-    // Hairs-Falsified-If: the window parameter or the returned input-context handle is declared narrower than IntPtr, so a 64-bit handle is truncated
-    // Hairs-Human:        PENDING
-    [LibraryImport("imm32.dll")]
-    private static partial IntPtr ImmGetContext(IntPtr window);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=D89C7D
-    // Hairs-Falsified-If: the import binds to an entry other than ImmReleaseContext, so every composition read leaks the input context it took
-    // Hairs-Human:        PENDING
-    [LibraryImport("imm32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ImmReleaseContext(IntPtr window, IntPtr context);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=AF6C17
-    // Hairs-Falsified-If: the import binds to the ANSI ImmGetCompositionStringA, so the byte count and the text are not UTF-16 and the composition is decoded wrongly
-    // Hairs-Human:        PENDING
-    [LibraryImport("imm32.dll", EntryPoint = "ImmGetCompositionStringW")]
-    private static partial int ImmGetCompositionStringW(
-        IntPtr context, int index, IntPtr buffer, int bufferLength);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=3A7217
-    // Hairs-Falsified-If: the composition form is passed by value instead of by pointer, so the IME reads the form from an arbitrary address
-    // Hairs-Human:        PENDING
-    [LibraryImport("imm32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ImmSetCompositionWindow(IntPtr context, ref CompositionForm form);
 }

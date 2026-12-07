@@ -25,6 +25,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Broiler.Code.Core.Shell;
 using Broiler.Code.Workspaces.Storage;
+using Broiler.Native.Windows;
+using Broiler.Native.Windows.Dialogs;
+using static Broiler.Native.Windows.ComNative;
+using static Broiler.Native.Windows.Dialogs.FileDialogNative;
 
 namespace Broiler.Code.Windows;
 
@@ -130,7 +134,7 @@ internal sealed partial class WindowsFileDialogs(IntPtr owner) : IFileDialogServ
                 fixed (char* name = display)
                 fixed (char* caption = title + '\0')
                 {
-                    var browse = new BrowseInfo
+                    var browse = new BROWSEINFO
                     {
                         Owner = owner,
                         DisplayName = (IntPtr)name,
@@ -200,9 +204,9 @@ internal sealed partial class WindowsFileDialogs(IntPtr owner) : IFileDialogServ
             fixed (char* filter = BuildFilter(request.Filters))
             fixed (char* title = request.Title + '\0')
             {
-                var name = new OpenFileName
+                var name = new OPENFILENAME
                 {
-                    StructureSize = sizeof(OpenFileName),
+                    StructureSize = sizeof(OPENFILENAME),
                     Owner = owner,
                     Filter = (IntPtr)filter,
                     FilterIndex = 1,
@@ -259,97 +263,4 @@ internal sealed partial class WindowsFileDialogs(IntPtr owner) : IFileDialogServ
         text.Append('\0');
         return [.. text.ToString()];
     }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=0; Fingerprint=025C85
-    // Hairs-Falsified-If: the struct size differs from the native OPENFILENAMEW size on the running architecture (152 bytes on x64, 88 on x86), so comdlg32 reads the file buffer and its length from the wrong offsets
-    // Hairs-Human:        PENDING
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct OpenFileName
-    {
-        public int StructureSize;
-        public IntPtr Owner;
-        public IntPtr Instance;
-        public IntPtr Filter;
-        public IntPtr CustomFilter;
-        public int MaxCustomFilter;
-        public int FilterIndex;
-        public IntPtr File;
-        public int MaxFile;
-        public IntPtr FileTitle;
-        public int MaxFileTitle;
-        public IntPtr InitialDirectory;
-        public IntPtr Title;
-        public int Flags;
-        public short FileOffset;
-        public short FileExtension;
-        public IntPtr DefaultExtension;
-        public IntPtr CustomData;
-        public IntPtr Hook;
-        public IntPtr TemplateName;
-        public IntPtr ReservedPointer;
-        public int ReservedInt;
-        public int FlagsEx;
-    }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=0; Fingerprint=86B63E
-    // Hairs-Falsified-If: a field is out of BROWSEINFOW order or width, so shell32 reads the display-name buffer pointer or the flags from the wrong offset
-    // Hairs-Human:        PENDING
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct BrowseInfo
-    {
-        public IntPtr Owner;
-        public IntPtr Root;
-        public IntPtr DisplayName;
-        public IntPtr Title;
-        public uint Flags;
-        public IntPtr Callback;
-        public IntPtr Parameter;
-        public int Image;
-    }
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=C657D2
-    // Hairs-Falsified-If: the import binds to the ANSI SHBrowseForFolderA, so the UTF-16 title and display-name buffers are read and written as single-byte text
-    // Hairs-Human:        PENDING
-    [LibraryImport("shell32.dll", EntryPoint = "SHBrowseForFolderW")]
-    private static partial IntPtr SHBrowseForFolder(ref BrowseInfo browse);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=Critical; Resources=1; Fingerprint=7C322F
-    // Hairs-Falsified-If: the length argument reaches shell32 as a value other than the buffer's character count, so the path is written past the end of the buffer
-    // Hairs-Human:        PENDING
-    [LibraryImport("shell32.dll", EntryPoint = "SHGetPathFromIDListEx")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool SHGetPathFromIDListEx(
-        IntPtr list, char* path, int length, int options);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=9CEDB0
-    // Hairs-Falsified-If: the import binds to an entry other than ole32 CoTaskMemFree, so the item list is released by an allocator other than the one that created it
-    // Hairs-Human:        PENDING
-    [LibraryImport("ole32.dll")]
-    private static partial void CoTaskMemFree(IntPtr memory);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=F71911
-    // Hairs-Falsified-If: the HRESULT is declared as a type other than the 32-bit int ole32 returns, so S_FALSE from an already-initialised thread reads as a failure
-    // Hairs-Human:        PENDING
-    [LibraryImport("ole32.dll")]
-    private static partial int OleInitialize(IntPtr reserved);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=BAD4CD
-    // Hairs-Falsified-If: the import binds to CoUninitialize instead of OleUninitialize, leaving OLE initialised on the window thread after every folder dialog
-    // Hairs-Human:        PENDING
-    [LibraryImport("ole32.dll")]
-    private static partial void OleUninitialize();
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=19E8B8
-    // Hairs-Falsified-If: the BOOL result is marshalled as a one-byte bool, so a cancelled open dialog reads as a chosen file
-    // Hairs-Human:        PENDING
-    [LibraryImport("comdlg32.dll", EntryPoint = "GetOpenFileNameW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetOpenFileName(ref OpenFileName name);
-
-    // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=1; Fingerprint=4B973B
-    // Hairs-Falsified-If: the import binds to GetOpenFileNameW instead of GetSaveFileNameW, so a save offers only existing files and never prompts to overwrite
-    // Hairs-Human:        PENDING
-    [LibraryImport("comdlg32.dll", EntryPoint = "GetSaveFileNameW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSaveFileName(ref OpenFileName name);
 }
