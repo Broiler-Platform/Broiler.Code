@@ -25,6 +25,8 @@ version=${1:?usage: eng/release-draft.sh <version> <artifacts-dir>}
 artifacts=${2:?usage: eng/release-draft.sh <version> <artifacts-dir>}
 tag="code-v$version"
 out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+mkdir "$out/symbols"
 
 python=$(command -v python3 || command -v python) || { echo "needs python3" >&2; exit 1; }
 
@@ -34,16 +36,24 @@ asset() {
   local rid=$1 variant=$2 executable=$3
   local source="$artifacts/broiler-code-$rid-$variant-$version"
   local zip="$out/Broiler.Code-$version-$rid-$variant.zip"
+  local symbols="$out/symbols/$(basename "${zip%.zip}")-symbols.zip"
   [ -f "$source/$executable" ] || { echo "missing $source/$executable" >&2; exit 1; }
-  "$python" - "$source" "$zip" "$executable" <<'PY'
+  "$python" - "$source" "$zip" "$symbols" "$executable" <<'PY'
 import os, sys, zipfile, time
-source, target, executable = sys.argv[1:4]
+from pathlib import Path
+source, target, symbols, executable = sys.argv[1:5]
 stamp = time.localtime()[:6]
-with zipfile.ZipFile(target, 'w') as z:
+with (zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z,
+      zipfile.ZipFile(symbols, 'w', zipfile.ZIP_DEFLATED) as debug):
     for directory, dirs, files in os.walk(source):
         dirs.sort()
         for name in sorted(files):
             path = os.path.join(directory, name)
+            if name.lower().endswith(('.pdb', '.dbg')):
+                debug.write(path, os.path.relpath(path, source).replace(os.sep, '/'))
+                continue
+            if name.lower().endswith(('.zip', '.7z', '.rar', '.tar', '.tar.gz', '.tgz', '.apk', '.aab', '.jar', '.nupkg', '.snupkg')):
+                raise ValueError(f'Nested archive in publish output: {path}')
             entry = os.path.relpath(path, source).replace(os.sep, '/')
             info = zipfile.ZipInfo(entry, date_time=stamp)
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -52,16 +62,18 @@ with zipfile.ZipFile(target, 'w') as z:
             info.external_attr = (0o100000 | mode) << 16
             with open(path, 'rb') as f:
                 z.writestr(info, f.read())
+    has_symbols = bool(debug.namelist())
+if not has_symbols:
+    Path(symbols).unlink()
 PY
   echo "$zip"
 }
 
-assets=(
-  "$(asset win-x64 self-contained Broiler.Code.Windows.exe)"
-  "$(asset win-x64 framework-dependent Broiler.Code.Windows.exe)"
-  "$(asset linux-x64 self-contained Broiler.Code.Linux)"
-  "$(asset linux-x64 framework-dependent Broiler.Code.Linux)"
-)
+windows_self_contained="$(asset win-x64 self-contained Broiler.Code.Windows.exe)"
+windows_framework_dependent="$(asset win-x64 framework-dependent Broiler.Code.Windows.exe)"
+linux_self_contained="$(asset linux-x64 self-contained Broiler.Code.Linux)"
+linux_framework_dependent="$(asset linux-x64 framework-dependent Broiler.Code.Linux)"
+assets=("$windows_self_contained" "$windows_framework_dependent" "$linux_self_contained" "$linux_framework_dependent")
 
 
 cat > "$out/notes.md" <<NOTES
@@ -84,7 +96,9 @@ are not code-signed, so Windows SmartScreen may ask before the first start.
 
 NOTES
 
-gh release create "$tag" "${assets[@]}" \
+shopt -s nullglob
+symbol_assets=("$out"/symbols/*-symbols.zip)
+gh release create "$tag" "${assets[@]}" "${symbol_assets[@]}" \
   --verify-tag \
   --draft \
   --prerelease \

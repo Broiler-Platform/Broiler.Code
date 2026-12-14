@@ -139,9 +139,8 @@ jobs:
             -p:BroilerCodeVersion="$VERSION" \
             -o "$OUT"
 
-      # Symbols (.pdb, and Linux's detached .dbg) and XML docs are dead weight in a release.
-      - name: Drop symbols and XML docs
-        run: find "$OUT" -type f \( -name '*.pdb' -o -name '*.dbg' -o -name '*.xml' \) -delete
+      - name: Drop XML docs
+        run: find "$OUT" -type f -name '*.xml' -delete
 
       # A self-contained publish must be the executable alone: anything else beside it would
       # be a file the application needs, so shipping without it would be broken - fail rather
@@ -157,7 +156,7 @@ jobs:
             exit 1
           fi
           if [ "$VARIANT" = self-contained ]; then
-            others=$(find "$OUT" -type f ! -name "$EXECUTABLE")
+            others=$(find "$OUT" -type f ! -name "$EXECUTABLE" ! -iname '*.pdb' ! -iname '*.dbg')
             if [ -n "$others" ]; then
               echo "::error::Expected only $EXECUTABLE in the self-contained output."
               find "$OUT" -type f
